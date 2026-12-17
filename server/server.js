@@ -1,5 +1,4 @@
 
-
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
@@ -14,14 +13,25 @@ const reviewRoutes = require("./routes/reviewRoutes");
 
 const app = express();
 
-// Middleware
+// Allowed frontend origins
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://10.197.237.191:5173",
+  "https://cine-scope-lovat.vercel.app",
+  process.env.CLIENT_URL,
+].filter(Boolean);
+
+// CORS Middleware
 app.use(
   cors({
-    origin: [
-      "http://localhost:5173",
-      "http://127.0.0.1:5173",
-      "http://10.197.237.191:5173",
-    ],
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
     credentials: true,
   })
 );
@@ -51,8 +61,8 @@ const startServer = async () => {
     app.listen(PORT, "0.0.0.0", () => {
       console.log("================================");
       console.log("CineScope Backend Started");
-      console.log(`Local: http://localhost:${PORT}`);
-      console.log(`Network: http://10.197.237.191:${PORT}`);
+      console.log(`Port: ${PORT}`);
+      console.log("Allowed Origins:", allowedOrigins);
       console.log(
         "JWT_SECRET loaded:",
         Boolean(process.env.JWT_SECRET)
