@@ -15,27 +15,6 @@ const connectDB = async () => {
     console.log("Database:", mongoose.connection.name);
     console.log("Host:", mongoose.connection.host);
 
-    const collections = await mongoose.connection.db
-      .listCollections()
-      .toArray();
-
-    console.log(
-      "AVAILABLE COLLECTIONS:",
-      collections.map((collection) => collection.name)
-    );
-
-    const usersCollection = mongoose.connection.db.collection("users");
-
-    console.log(
-      "TOTAL USERS IN DATABASE:",
-      await usersCollection.countDocuments()
-    );
-
-    console.log(
-      "EMAILS IN DATABASE:",
-      await usersCollection.distinct("email")
-    );
-
   } catch (error) {
     console.error("MongoDB Connection Error:", error.message);
     process.exit(1);
