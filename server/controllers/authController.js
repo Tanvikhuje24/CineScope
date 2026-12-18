@@ -1,29 +1,12 @@
 
+
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
+const { Resend } = require("resend");
 
-// Gmail transporter
-const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 465,
-  secure: true,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS?.replace(/\s/g, ""),
-  },
-});
-
-// Verify Gmail connection
-transporter.verify((error) => {
-  if (error) {
-    console.error("Gmail SMTP Connection Failed:", error.message);
-  } else {
-    console.log("Gmail SMTP Connection Successful!");
-  }
-});
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 // Generate JWT
 const generateToken = (id) => {
@@ -126,23 +109,27 @@ const forgotPassword = async (req, res) => {
   try {
     const email = req.body.email?.trim().toLowerCase();
 
-    console.log("FORGOT PASSWORD REQUEST:", email);
-    console.log("DATABASE:", User.db.name);
-    console.log("COLLECTION:", User.collection.name);
+    if (!email) {
+      return res.status(400).json({
+        message: "Please enter your email address.",
+      });
+    }
 
-    // Diagnostic: list registered email addresses
-    const allUsers = await User.find({}, "email").lean();
+    if (!process.env.RESEND_API_KEY) {
+      console.error("RESEND_API_KEY is missing.");
+      return res.status(500).json({
+        message: "Email service is not configured.",
+      });
+    }
 
-    console.log(
-      "REGISTERED EMAILS:",
-      allUsers.map((user) => JSON.stringify(user.email))
-    );
+    if (!process.env.CLIENT_URL) {
+      console.error("CLIENT_URL is missing.");
+      return res.status(500).json({
+        message: "Application URL is not configured.",
+      });
+    }
 
-    const user = await User.findOne({
-      email: email,
-    });
-
-    console.log("USER FOUND:", Boolean(user));
+    const user = await User.findOne({ email });
 
     // Generic response protects account privacy
     if (!user) {
@@ -165,23 +152,21 @@ const forgotPassword = async (req, res) => {
 
     await user.save();
 
-    console.log("RESET TOKEN SAVED SUCCESSFULLY");
+    const frontendURL = process.env.CLIENT_URL.replace(/\/$/, "");
+    const resetURL = `${frontendURL}/reset-password/${resetToken}`;
 
-    const resetURL =
-      `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
+    console.log("Sending password reset email through Resend...");
 
-    console.log("ATTEMPTING TO SEND RESET EMAIL");
-
-    const info = await transporter.sendMail({
-      from: `"CineScope" <${process.env.EMAIL_USER}>`,
-      to: user.email,
+    const { data, error } = await resend.emails.send({
+      from:
+        process.env.EMAIL_FROM ||
+        "CineScope <onboarding@resend.dev>",
+      to: [user.email],
       subject: "CineScope Password Reset",
       html: `
         <div style="font-family: Arial, sans-serif; padding: 20px;">
           <h2>CineScope Password Reset</h2>
-
           <p>You requested to reset your CineScope account password.</p>
-
           <p>Click the button below to create a new password.</p>
 
           <a href="${resetURL}"
@@ -197,22 +182,29 @@ const forgotPassword = async (req, res) => {
           </a>
 
           <p>This link expires in 15 minutes.</p>
-
           <p>If you did not request this, ignore this email.</p>
         </div>
       `,
     });
 
-    console.log("RESET EMAIL SENT:", info.messageId);
-    console.log("SMTP RESPONSE:", info.response);
+    if (error) {
+      console.error("RESEND API ERROR:", error);
 
-    res.status(200).json({
-      message: "If an account with that email exists, a reset link has been sent.",
+      return res.status(500).json({
+        message: "Unable to send reset email. Please try again.",
+      });
+    }
+
+    console.log("RESET EMAIL SENT:", data?.id);
+
+    return res.status(200).json({
+      message:
+        "If an account with that email exists, a reset link has been sent.",
     });
   } catch (error) {
     console.error("FORGOT PASSWORD ERROR:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       message: "Unable to send reset email. Please try again.",
     });
   }
@@ -247,19 +239,18 @@ const resetPassword = async (req, res) => {
     }
 
     user.password = await bcrypt.hash(password, 10);
-
     user.resetPasswordToken = null;
     user.resetPasswordExpires = null;
 
     await user.save();
 
-    res.json({
+    return res.json({
       message: "Password reset successful! Please login.",
     });
   } catch (error) {
     console.error("Reset Password Error:", error.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       message: "Password reset failed.",
     });
   }
